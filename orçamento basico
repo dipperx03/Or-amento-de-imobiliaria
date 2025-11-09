@@ -1,0 +1,184 @@
+
+import csv
+import datetime
+import os
+
+# Valores base dos imóveis (por tipo)
+BASE_PRICES = {
+    'apartamento': 700.0,
+    'casa': 900.0,
+    'estudio': 1200.0,
+}
+
+# Valor total do contrato e número máximo de parcelas
+CONTRACT_VALUE = 2000.0
+MAX_CONTRACT_INSTALLMENTS = 5
+
+def limpa_tela():
+    # Limpa a tela (funciona no Windows e Linux/Mac)
+    os.system('cls' if os.name == 'nt' else 'clear')
+
+def le_int(prompt, min_value=None, max_value=None):
+    # Função genérica para ler inteiros, com verificação de intervalo
+    while True:
+        try:
+            v = int(input(prompt))
+            if min_value is not None and v < min_value:
+                print(f"Valor deve ser >= {min_value}")
+                continue
+            if max_value is not None and v > max_value:
+                print(f"Valor deve ser <= {max_value}")
+                continue
+            return v
+        except ValueError:
+            print("Por favor digite um número inteiro válido.")
+
+def calcula_mensalidade(tipo, quartos, garagem, estudio_vagas_extra, possui_criancas):
+    # Calcula o valor mensal do aluguel com base nas regras da imobiliária
+    tipo = tipo.lower()
+    if tipo not in BASE_PRICES:
+        raise ValueError('Tipo inválido')
+
+    mensal = BASE_PRICES[tipo]  # valor base
+
+    # Acrescenta valor conforme quantidade de quartos
+    if tipo == 'apartamento' and quartos > 1:
+        mensal += 200.0 * (quartos - 1)
+    elif tipo == 'casa' and quartos > 1:
+        mensal += 250.0 * (quartos - 1)
+
+    # Adiciona valor de garagem ou vagas extras (para estúdio)
+    if tipo in ('apartamento', 'casa'):
+        if garagem:
+            mensal += 300.0  # valor fixo para garagem
+    else:
+        if estudio_vagas_extra is None:
+            estudio_vagas_extra = 0
+        if estudio_vagas_extra > 0:
+            mensal += 250.0  # pacote inicial de 2 vagas
+            if estudio_vagas_extra > 2:
+                mensal += (estudio_vagas_extra - 2) * 60.0  # vagas adicionais
+
+    # Desconto de 5% para apartamentos sem crianças
+    if tipo == 'apartamento' and not possui_criancas:
+        mensal = mensal * 0.95
+
+    return round(mensal, 2)
+
+def gera_parcelas_12(mensal, contract_value, contract_installments):
+    # Gera lista com 12 parcelas mensais (um ano)
+    parcelas = []
+    contract_monthly = round(contract_value / contract_installments, 2) if contract_installments > 0 else 0.0
+    for m in range(1, 13):
+        # Até o número de parcelas definido, soma a parcela do contrato
+        parcela_contrato = contract_monthly if m <= contract_installments else 0.0
+        total = round(mensal + parcela_contrato, 2)
+        parcelas.append({
+            'mes': m,
+            'aluguel_mensal': mensal,
+            'parcela_contrato': parcela_contrato,
+            'total_mes': total,
+        })
+    return parcelas
+
+def salva_csv(parcelas, resumo, filename=None):
+    # Salva as parcelas e resumo em um arquivo CSV
+    if filename is None:
+        timestamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+        filename = f"orcamento_{timestamp}.csv"
+
+    with open(filename, 'w', newline='', encoding='utf-8') as f:
+        writer = csv.writer(f)
+        writer.writerow(['R.M Imobiliária - Orçamento de Aluguel'])
+        for k, v in resumo.items():
+            writer.writerow([f"{k}", v])
+        writer.writerow([])
+        writer.writerow(['mes', 'aluguel_mensal', 'parcela_contrato', 'total_mes'])
+        for p in parcelas:
+            writer.writerow([p['mes'], f"{p['aluguel_mensal']:.2f}", f"{p['parcela_contrato']:.2f}", f"{p['total_mes']:.2f}"])
+
+    return filename
+
+def main():
+    limpa_tela()
+    print('=== Gerador de Orçamento de Aluguel - R.M Imobiliária ===\n')
+
+    # Escolha do tipo de imóvel
+    tipos = ['apartamento', 'casa', 'estudio']
+    for i, t in enumerate(tipos, 1):
+        print(f"{i}) {t.capitalize()}")
+    escolha = le_int('Escolha o tipo (1-3): ', 1, 3)
+    tipo = tipos[escolha - 1]
+
+    # Número de quartos (somente para apartamento/casa)
+    quartos = 0
+    if tipo in ('apartamento', 'casa'):
+        quartos = le_int('Quantos quartos? (mínimo 1): ', 1, 10)
+
+    # Informações de garagem ou vagas de estacionamento
+    garagem = False
+    estudio_vagas = 0
+    if tipo in ('apartamento', 'casa'):
+        g = input('Deseja vaga de garagem? (s/n): ').strip().lower()
+        garagem = (g == 's')
+    else:
+        quer_vagas = input('Deseja vagas de estacionamento para o estúdio? (s/n): ').strip().lower()
+        if quer_vagas == 's':
+            estudio_vagas = le_int('Quantas vagas no total deseja (mínimo 1)? ', 1, 20)
+
+    # Verifica se possui crianças (para possível desconto)
+    possui_criancas = True
+    if tipo == 'apartamento':
+        resp = input('Possui crianças no domicílio? (s/n): ').strip().lower()
+        possui_criancas = (resp == 's')
+
+    # Parcelamento do contrato
+    parcelas_contrato = le_int(f'Em quantas parcelas deseja dividir o contrato? (1 a {MAX_CONTRACT_INSTALLMENTS}): ', 1, MAX_CONTRACT_INSTALLMENTS)
+
+    # Cálculo principal do aluguel
+    mensal = calcula_mensalidade(tipo, quartos, garagem, estudio_vagas, possui_criancas)
+    parcela_contrato_valor = round(CONTRACT_VALUE / parcelas_contrato, 2)
+    total_mensal_com_parcela = round(mensal + parcela_contrato_valor, 2)
+
+    # Exibe resumo do orçamento
+    print('\n--- Resumo do Orçamento ---')
+    print(f"Tipo: {tipo.capitalize()}")
+    if tipo in ('apartamento', 'casa'):
+        print(f"Quartos: {quartos}")
+        print(f"Vaga de garagem: {'Sim' if garagem else 'Não'}")
+    else:
+        print(f"Vagas no estúdio: {estudio_vagas if estudio_vagas > 0 else 'Não'}")
+    if tipo == 'apartamento':
+        print(f"Possui crianças: {'Sim' if possui_criancas else 'Não (5% de desconto)'}")
+
+    print(f"Aluguel mensal (sem contrato): R$ {mensal:.2f}")
+    print(f"Contrato: R$ {CONTRACT_VALUE:.2f} ({parcelas_contrato}x de R$ {parcela_contrato_valor:.2f})")
+    print(f"Total mensal (com contrato): R$ {total_mensal_com_parcela:.2f}")
+
+    # Geração das 12 parcelas (para o CSV)
+    parcelas_12 = gera_parcelas_12(mensal, CONTRACT_VALUE, parcelas_contrato)
+
+    # Opção de salvar CSV
+    salvar = input('\nDeseja salvar as 12 parcelas em um arquivo .csv? (s/n): ').strip().lower()
+    if salvar == 's':
+        resumo = {
+            'tipo': tipo,
+            'quartos': quartos,
+            'vaga_garagem': 'Sim' if garagem else 'Não',
+            'parcelas_contrato': parcelas_contrato,
+            'aluguel_mensal': f"R$ {mensal:.2f}",
+            'total_com_parcela': f"R$ {total_mensal_com_parcela:.2f}",
+        }
+        filename = salva_csv(parcelas_12, resumo)
+        print(f"Arquivo salvo: {filename}")
+
+    # Exibe todas as parcelas no terminal
+    print('\nParcelas (12 meses):')
+    for p in parcelas_12:
+        print(f"Mês {p['mes']:02d}: R$ {p['aluguel_mensal']:.2f} + R$ {p['parcela_contrato']:.2f} = R$ {p['total_mes']:.2f}")
+
+    print('\nObrigado por usar o gerador de orçamento!')
+
+# Executa o programa principal
+if __name__ == '__main__':
+    main()
